@@ -42,4 +42,4 @@ Stop the service before making a filesystem copy of the database.
 Include adjacent SQLite journal files, served content and any separate upload staging directory.
 Treat backups as sensitive because the full-text index can contain document contents.
 Restore files and database state together.
-See [the upgrade checklist](/deployment/production/#upgrade-to-020) before replacing the binary.
+See [the upgrade checklist](/deployment/production/#upgrade-rustyfile) before replacing the binary.

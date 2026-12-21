@@ -40,7 +40,7 @@ sudo systemctl enable --now rustyfile
 sudo journalctl -u rustyfile -n 50
 ```
 
-## Upgrade to 0.2.1
+## Upgrade RustyFile
 
 1. Record your current version, settings, paths and volume names.
    Complete active uploads and stop the service before copying its state.
