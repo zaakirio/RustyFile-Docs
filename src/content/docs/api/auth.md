@@ -1,122 +1,51 @@
 ---
-title: Auth & Setup API
-description: Authentication and initial setup API endpoints.
+title: Authentication API
+description: Create an administrator, sign in and rotate or revoke the session cookie.
 ---
 
-## Setup endpoints
+## Create an administrator
 
-### Check setup status
+`GET /api/setup/status` returns `{"setup_required":true}` while the server has no administrator.
+Complete setup privately within the configured window.
+Send `POST /api/setup/admin` with these JSON fields.
 
-```http
-GET /api/setup/status
-```
+| Field | Value |
+| --- | --- |
+| `username` | 3 to 32 ASCII letters, digits or underscores |
+| `password` | A unique password of 10 to 128 UTF-8 bytes by default |
+| `password_confirm` | The same password again |
 
-Returns whether the first-run setup is still required. **No auth required.**
+A successful request returns `201 Created` with a `user` object and sets the session cookie.
+An existing administrator causes `409 Conflict`.
+If the window expired, `410 Gone` means you must [restart with the same state](/getting-started/first-run/#setup-timeout).
 
-**Response:**
-```json
-{ "setup_required": true }
-```
+## Login
 
----
+Send `POST /api/auth/login` with JSON fields `username` and `password`.
+The response contains the `user` object.
+Read the session credential from `Set-Cookie`.
+There is no `token` field in the JSON body.
 
-### Create admin account
+The `rustyfile_token` cookie uses `HttpOnly`, `SameSite=Strict` and `Path=/`.
+By default it also uses `Secure` and `Max-Age=7200`.
+Use an HTTPS origin for production.
 
-```http
-POST /api/setup/admin
-```
+A client that already holds the session token can send `Authorization: Bearer <token>`.
+A nonempty bearer token takes precedence over the cookie.
+Avoid sending both credentials.
 
-Creates the initial admin user. Only available during the setup window (default 5 minutes from first launch). **No auth required.**
+## Refresh
 
-**Request body:**
-```json
-{
-  "username": "admin",
-  "password": "your-secure-password",
-  "password_confirm": "your-secure-password"
-}
-```
+Send `POST /api/auth/refresh` with the current session.
+Save the replacement cookie on success and discard the old credential.
+The body contains the user.
+If the session has expired, log in again.
 
-**Response** `201`:
-```json
-{
-  "user": { "id": 1, "username": "admin", "role": "admin" }
-}
-```
+## Logout
 
-The JWT token is set via a `Set-Cookie` header as an `HttpOnly` cookie (`rustyfile_token`).
+Send `POST /api/auth/logout` to clear the cookie.
+A successful response contains `{"message":"Logged out"}`.
+Discard local copies of the credential.
+The server keeps revoked tokens in a bounded in-memory cache that clears on restart.
 
-**Errors:**
-- `400` — Validation error (password mismatch, too short/long)
-- `409` — Admin already exists
-- `410` — Setup window expired
-
----
-
-## Auth endpoints
-
-### Login
-
-```http
-POST /api/auth/login
-```
-
-Authenticate and receive a JWT token. **No auth required.** Rate-limited: 10 attempts per 15 minutes per IP.
-
-**Request body:**
-```json
-{
-  "username": "admin",
-  "password": "your-password"
-}
-```
-
-**Response** `200`:
-```json
-{
-  "user": { "id": 1, "username": "admin", "role": "admin" }
-}
-```
-
-The JWT token is set via the `Set-Cookie` header as an `HttpOnly` cookie.
-
-**Errors:**
-- `401` — Invalid credentials
-- `429` — Rate limit exceeded
-
----
-
-### Logout
-
-```http
-POST /api/auth/logout
-```
-
-Clears the `rustyfile_token` cookie. If a token is provided, it is added to an in-memory blocklist to prevent reuse. **No auth required.**
-
-**Response** `200`:
-```json
-{ "message": "Logged out" }
-```
-
----
-
-### Refresh token
-
-```http
-POST /api/auth/refresh
-```
-
-Issue a new JWT token. **Requires auth.** Re-validates the user exists in the database before issuing. The old token is added to the blocklist.
-
-**Response** `200`:
-```json
-{
-  "user": { "id": 1, "username": "admin", "role": "admin" }
-}
-```
-
-The new JWT token is set via the `Set-Cookie` header as an `HttpOnly` cookie.
-
-**Errors:**
-- `401` — Token invalid/expired or user no longer exists
+See the [curl examples](/guides/authentication/#use-curl) for login, refresh and logout.

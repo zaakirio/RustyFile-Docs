@@ -1,55 +1,54 @@
 ---
-title: API Overview
-description: REST API overview — base URL, authentication, request/response format.
+title: API overview
+description: Connect to RustyFile 0.2.0, check health and watch for directory changes.
 ---
 
-## Base URL
+## Requests
 
-All endpoints are prefixed with `/api/`.
+Use the same origin as the browser interface, for example `https://files.example.com/api`.
+Send JSON with `Content-Type: application/json` unless the endpoint specifies another format.
+Encode each URL path segment separately and keep the slashes between folders.
+A file called `notes #1.txt` in `docs` becomes `/api/entries/docs/notes%20%231.txt`.
 
-```
-http://localhost:8080/api/
-```
+The examples use `base` and `jar` from [signing in with curl](/guides/authentication/#use-curl).
+Keep those values for the same shell session.
 
-## Authentication
+| Task | Reference |
+| --- | --- |
+| Set up the first administrator or renew a cookie | [Authentication](/api/auth/) |
+| List, edit, search, archive or share files | [Filesystem](/api/filesystem/) |
+| Resume a transfer | [Uploads](/api/uploads/) |
+| Request thumbnails, byte ranges or HLS | [Media](/api/media/) |
+| Handle failed requests | [Errors](/api/errors/) |
 
-Most endpoints require authentication. Two methods are accepted:
+## Health
 
-```bash
-# Bearer token in Authorization header
-Authorization: Bearer <token>
-
-# HttpOnly cookie (set by login endpoint)
-Cookie: rustyfile_token=<token>
-```
-
-Public endpoints (no auth required): health check, setup status, login, logout.
-
-## Request format
-
-- **Content-Type:** `application/json` for JSON bodies
-- **Content-Type:** `application/offset+octet-stream` for TUS chunk uploads
-- Path parameters use URL-encoded segments
-
-## Response format
-
-All responses return JSON with consistent structure:
+`GET /api/health` requires no session.
+A successful database check returns HTTP 200 with this body.
 
 ```json
-// Success
-{ "entries": [...], "total": 42, "truncated": false }
-
-// Error
-{ "error": "Human-readable error message" }
+{"status":"ok","db":"connected"}
 ```
 
-## Endpoint groups
+If the database check fails, the response is still HTTP 200 with `{"status":"degraded","db":"unreachable"}`.
+Check both fields when monitoring readiness.
 
-| Group | Prefix | Auth Required | Description |
-|-------|--------|---------------|-------------|
-| [Auth](/api/auth/) | `/api/auth/` | Varies | Login, logout, token refresh |
-| [Setup](/api/auth/) | `/api/setup/` | No | First-run admin creation |
-| [Filesystem](/api/filesystem/) | `/api/fs/` | Yes | Browse, create, edit, delete, download, search |
-| [Uploads](/api/uploads/) | `/api/tus/` | Yes | TUS resumable upload protocol |
-| [Media](/api/media/) | `/api/thumbs/`, `/api/hls/` | Yes | Thumbnails, HLS streaming |
-| Health | `/api/health/` | No | Service health check |
+## Directory events
+
+Use an authenticated `GET /api/events` for server-sent events.
+The connection sends keepalives and directory notifications.
+
+```bash
+curl -fsSN -b "$jar" "$base/api/events"
+```
+
+When a directory changes, refetch its listing.
+An empty path means the root.
+
+```text
+data: {"type":"dir_changed","path":"docs"}
+```
+
+Events have no replay history.
+Refetch the current directory after reconnecting.
+See [proxy settings](/deployment/reverse-proxy/) if notifications arrive in batches.

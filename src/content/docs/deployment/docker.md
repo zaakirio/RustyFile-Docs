@@ -1,90 +1,74 @@
 ---
 title: Docker
-description: Run RustyFile with Docker or Docker Compose.
+description: Run the versioned RustyFile image with persistent storage on Linux.
 ---
 
 ## Quick start
 
+This example exposes HTTP only on the Docker host's loopback interface.
+Create a new data directory that the container user, UID 1000, can write to.
+For an existing folder, inspect its permissions before mounting it.
+
 ```bash
-docker run -d \
-  --name rustyfile \
-  -p 8080:80 \
-  -v /your/files:/data \
+mkdir files
+sudo chown 1000 files
+docker run -d --name rustyfile \
+  -p 127.0.0.1:8080:80 \
+  -v "$PWD/files:/data" \
   -v rustyfile-config:/config \
-  rustyfile/rustyfile
+  -e RUSTYFILE_SECURE_COOKIE=false \
+  ghcr.io/zaakirio/rustyfile:0.2.0
+docker logs rustyfile
 ```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and [create the administrator](/getting-started/first-run/).
+For an HTTPS proxy, remove the local HTTP cookie override.
 
 ## Volumes
 
-| Mount Point | Purpose | Recommendation |
-|-------------|---------|----------------|
-| `/data` | Filesystem root to browse | Bind mount to your files |
-| `/config` | Database, cache (thumbs, HLS, uploads) | Named volume for persistence |
+| Container path | Contents |
+| --- | --- |
+| `/data` | Files you browse, edit, upload and share |
+| `/config` | Persistent SQLite database, signing secret, search index and caches |
+| `/config/cache` | Upload staging area and media caches inside the state volume |
 
-## Environment variables
-
-Override any configuration via environment:
-
-```bash
-docker run -d \
-  -p 3000:80 \
-  -e RUSTYFILE_LOG_FORMAT=json \
-  -e RUSTYFILE_JWT_EXPIRY_HOURS=8 \
-  -v /your/files:/data \
-  -v rustyfile-config:/config \
-  rustyfile/rustyfile
-```
+The image listens on port 80.
+It runs as UID 1000 and includes FFmpeg.
+Mounting a host directory over `/config` replaces the image's directory permissions.
+Give UID 1000 access to that directory and check that `/config/cache` is writable.
 
 ## Docker Compose
 
-```yaml title="docker-compose.yml"
+Use this alternative for a local HTTP instance with an existing writable `./files` directory.
+
+```yaml title="compose.yaml"
 services:
   rustyfile:
-    image: rustyfile/rustyfile
-    container_name: rustyfile
+    image: ghcr.io/zaakirio/rustyfile:0.2.0
     ports:
-      - "8080:80"
-    volumes:
-      - /your/files:/data
-      - rustyfile-config:/config
+      - "127.0.0.1:8080:80"
     environment:
-      - RUSTYFILE_LOG_FORMAT=json
+      RUSTYFILE_SECURE_COOKIE: "false"
+    volumes:
+      - ./files:/data
+      - rustyfile-config:/config
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
 volumes:
   rustyfile-config:
 ```
 
+Run `docker compose up -d`, then `docker compose logs rustyfile`.
+Compose normally prefixes its named volume with the project name.
+When switching from `docker run`, explicitly reuse the original volume by setting `name: rustyfile-config` under the top-level volume entry.
+If an existing installation shows the setup form, stop and check the volume before creating an account.
+
 ## Health check
 
-The image includes a built-in health check:
-
-```
-GET /api/health  →  {"status": "ok", "db": "connected"}
-```
-
-Checked every 30 seconds with a 5-second timeout.
-
-## Image details
-
-- **Base:** Alpine 3.21
-- **Size:** ~15-20 MB
-- **User:** Runs as non-root
-- **FFmpeg:** Included in the image for HLS transcoding support.
-
-## Building locally
-
 ```bash
-docker build -t rustyfile .
+curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-Or with the Makefile:
-
-```bash
-make docker
-```
+Expect `{"status":"ok","db":"connected"}`.
+Check the JSON fields in addition to the HTTP status.
+Use the [production checklist](/deployment/production/) before opening access to other users.

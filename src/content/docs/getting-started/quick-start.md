@@ -1,45 +1,32 @@
 ---
-title: Quick Start
-description: Get RustyFile running in under a minute.
+title: Quick start
+description: Start a private local instance, sign in and check a file.
 ---
 
 ## Launch
 
-```bash
-rustyfile --root /path/to/files --port 8080
-```
-
-That's it. Open `http://localhost:8080` in your browser.
-
-## Common examples
+After [installation](/getting-started/installation/), open a terminal in the directory that contains `rustyfile`.
+Use a fresh directory for this example.
 
 ```bash
-# Serve your home directory
-rustyfile --root ~
-
-# Custom port with debug logging
-rustyfile --root /srv/media --port 3000 --log-level debug
-
-# JSON logs for production
-rustyfile --root /data --log-format json
-
-# Custom data directory for database and cache
-rustyfile --root /files --data-dir /var/lib/rustyfile
+mkdir files
+printf 'My first RustyFile document\n' > files/welcome.txt
+./rustyfile --host 127.0.0.1 --port 8080 \
+  --root ./files --data-dir ./state --cache-dir ./state/cache \
+  --secure-cookie false
 ```
 
-## What happens on first launch
+The example uses plain HTTP on this computer only.
+Keep the database and upload cache outside the folder you serve.
+For a public installation, use [HTTPS](/deployment/reverse-proxy/) and keep secure cookies enabled.
 
-1. RustyFile starts and opens a **5-minute setup window**
-2. Visit the web UI — you'll see the setup screen
-3. Create your admin account (username + password, min 10 characters)
-4. The setup window closes and normal auth takes over
+## Check the browser
 
-:::caution
-The setup window has a hard timeout. If you miss it, delete the database file in your data directory and restart.
-:::
+1. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) within five minutes.
+2. [Create an administrator account](/getting-started/first-run/).
+3. Open **welcome.txt**, add a line and select **Save**.
+4. Open another terminal in the same directory and verify the saved text with `cat files/welcome.txt`.
 
-## Next steps
-
-- [First Run](/getting-started/first-run/) — detailed setup walkthrough
-- [Configuration](/guides/configuration/) — all available options
-- [Docker deployment](/deployment/docker/) — containerized setup
+Press Ctrl+C in the server terminal to stop RustyFile.
+Reuse the same root, data and cache paths when you restart it.
+If you prefer containers, use the [Docker quick start](/deployment/docker/).

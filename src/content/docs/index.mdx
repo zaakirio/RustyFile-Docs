@@ -1,57 +1,52 @@
 ---
 title: RustyFile
-description: A fast, lightweight self-hosted file browser built in Rust.
+description: Browse, edit and share files on your own server with RustyFile 0.2.0.
 template: splash
 hero:
   title: RustyFile
-  tagline: A fast, lightweight self-hosted file browser. Browse, stream, edit, and upload files through a modern web interface — all from a single binary.
+  tagline: Browse your files, search their contents and share a folder from your own server.
   actions:
-    - text: Get Started
+    - text: Install v0.2.0
       link: /getting-started/installation/
       icon: right-arrow
       variant: primary
     - text: View on GitHub
-      link: https://github.com/zaakirio/rustyfile
+      link: https://github.com/zaakirio/RustyFile
       icon: external
       variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## Why RustyFile?
+## What you can do
 
-<CardGrid stagger>
-  <Card title="Blazing Fast" icon="rocket">
-    Rust-powered backend with zero GC pauses. Sub-50ms startup, zero-copy file streaming, and ~15 MB memory footprint.
+<CardGrid>
+  <Card title="Find a file" icon="magnifier">
+    Sort a folder by name, size, date or type.
+    Search names and supported text files from the same view.
+    [Browse and search](/guides/file-browsing/)
   </Card>
-  <Card title="Single Binary" icon="seti:config">
-    One binary, no runtime dependencies. The React frontend is embedded directly into the Rust binary via `rust-embed`. Just download and run.
+  <Card title="Work with a folder" icon="seti:config">
+    Edit text with a revision check, download a selection as a ZIP or extract an archive on the server.
+    [Use the filesystem API](/api/filesystem/)
   </Card>
-  <Card title="Video Streaming" icon="laptop">
-    Stream video with HTTP range requests and on-demand HLS transcoding via FFmpeg. Subtitles (VTT, SRT, ASS) are auto-detected.
+  <Card title="Send or collect files" icon="up-caret">
+    Create a download link or let someone upload to a folder.
+    Add a password or expiry and revoke the link when you finish.
+    [Manage links](/guides/file-browsing/#share-files)
   </Card>
-  <Card title="Resumable Uploads" icon="up-caret">
-    TUS 1.0 protocol support means large uploads survive network interruptions. Drag-and-drop with concurrent upload queues.
-  </Card>
-  <Card title="Secure by Default" icon="approve-check-circle">
-    Path traversal prevention, JWT + Argon2id auth, rate-limited login, token blocklisting, blocked upload extensions, constant-time password checks, CSP headers, and atomic file writes.
-  </Card>
-  <Card title="Full-Text Search" icon="magnifier">
-    Find files instantly with SQLite FTS5-powered search. Filter by type, size, date, and path. Index stays in sync via filesystem watcher.
-  </Card>
-  <Card title="Zero Config" icon="setting">
-    Launch with a single command. First-run setup wizard creates your admin account. Configure via CLI flags, environment variables, or TOML.
+  <Card title="Play media" icon="laptop">
+    Play browser-compatible files directly.
+    Use the HLS API with FFmpeg for clients that need transcoding.
+    [Check playback options](/guides/video-streaming/)
   </Card>
 </CardGrid>
 
-## Quick Start
+## Run it on your server
 
-```bash
-# Download and run
-rustyfile --root /path/to/files
+The Linux binary includes the browser interface and SQLite.
+Choose a [binary or source build](/getting-started/installation/) or run the [Docker image](/deployment/docker/).
+Keep the first launch private while you [create your administrator account](/getting-started/first-run/).
 
-# Or with Docker
-docker run -d -p 8080:80 -v /your/files:/data rustyfile/rustyfile
-```
-
-Visit `http://localhost:8080` and create your admin account during the 5-minute setup window.
+Upgrading from 0.1.4?
+Follow the [upgrade checklist](/deployment/production/#upgrade-to-020) before replacing the binary or container.

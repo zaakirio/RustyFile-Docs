@@ -1,105 +1,59 @@
 ---
-title: Backend Architecture
-description: Deep dive into the Rust backend — modules, patterns, and design decisions.
+title: Backend
+description: Follow a request through Axum, file handling, indexing and background workers.
 ---
 
-## Module overview
+## Startup
 
-### API layer (`src/api/`)
+`src/main.rs` loads [configuration](/guides/configuration/), prepares the directories and opens SQLite.
+It applies migrations and loads the signing secret.
+It checks whether the administrator exists before opening the setup window.
 
-The router is assembled in `api/mod.rs` with a layered middleware stack (outermost first):
+The Tokio runtime runs the Axum server and background jobs.
+Handlers share `AppState`, which holds the canonical root, SQLite pool, caches, indexer, workers and rate limiters.
 
-```
-Request
-  → Security headers (CSP, X-Frame-Options, X-Content-Type-Options, HSTS, Referrer-Policy, Permissions-Policy)
-  → Body limit (max_upload_bytes)
-  → Timeout (30 seconds)
-  → CORS
-  → Compression (gzip + brotli)
-  → Request tracing (trace_layer)
-  → Route handler
-```
+## Request handling
 
-Certain route groups have additional per-route middleware:
-- **Search, thumbnails, HLS** — per-IP API rate limiting (configurable, default 60 req/min)
-- **TUS uploads** — separate body limit
-- **Protected routes** — JWT auth middleware
+`src/api/mod.rs` groups routes by timeout and applies request tracing, security headers, origin checks and response compression.
+ZIP responses skip HTTP compression.
 
-Each handler module owns its routes and is mounted on the appropriate prefix.
+| Route group | Handler timeout |
+| --- | --- |
+| Standard API requests and web assets | 30 seconds |
+| TUS, HLS, archives and public share requests | 300 seconds |
+| Server-sent events | No handler timeout |
 
-### Services layer (`src/services/`)
+For protected routes, middleware extracts the bearer token or cookie, validates it and looks up the user.
+Public share handlers check the link and any password requirement separately.
+The setup, login and health endpoints work before a session exists.
 
-Business logic lives here, separate from HTTP concerns:
+## File operations
 
-- **file_ops** — `safe_resolve` for path validation, `list_directory`, `file_info`, `read_text_content`, `atomic_write`, `delete_entry`, `rename_entry`, `detect_subtitles`, `check_blocked_extension` for upload safety
-- **cache** — `DirCache` wrapper around moka's async cache with filesystem watcher integration
-- **thumbnail** — Decode, resize (Lanczos3 via fast_image_resize), encode to JPEG, disk-cache. Semaphore-limited to 4 concurrent generations
-- **transcoder** — FFmpeg subprocess management, segment generation, disk caching. Max 2 concurrent processes
-- **search_index** — SQLite FTS5-backed full-text filename search. Full reindex on startup, incremental updates via filesystem watcher notifications. Supports type/size/date filtering and path scoping
+`src/services/file_ops.rs` resolves paths against the served root.
+Directory listings are cached by resolved path.
+The default cache holds up to 1000 listings, with a 30-second lifetime and 15-second idle limit.
+The server sorts the listing before returning a requested page.
 
-### Database layer (`src/db/`)
+Text saves use a temporary file in the destination directory and a conditional revision check.
+TUS keeps temporary transfer bytes in `cache_dir/uploads`.
+On completion the server stages the file in the destination directory before publishing it.
+This allows the upload cache and served root to use different filesystems.
 
-- Connection pool via deadpool-sqlite (max 4 connections)
-- WAL mode with `PRAGMA synchronous=NORMAL` for concurrent reads
-- All database access goes through `db::interact()`, which runs a closure on the pool
-- Migrations are applied at startup, tracked via a `schema_version` key in the `settings` table
+## Filesystem events and search
 
-## Key patterns
+The recursive watcher collects changes in a 500 ms window.
+It invalidates affected directory listings, updates the search index and broadcasts `dir_changed` events.
+Ordinary reads do not trigger another content indexing pass.
 
-### Path safety
+A full index scan runs at startup and every six hours to pick up missed changes.
+The [event stream](/api/overview/#directory-events) uses a bounded broadcast channel.
+A slow client can miss events and should refresh its listing when it reconnects.
 
-Every filesystem operation goes through `safe_resolve`:
+## Media and cleanup
 
-```rust
-pub fn safe_resolve(root: &Path, user_path: &str) -> Result<PathBuf, AppError>
-```
+The thumbnail worker allows up to four concurrent generations with a maximum output dimension of 300 pixels.
+The HLS worker allows two concurrent transcodes and targets ten-second segments.
+A playlist request registers the source in a cache with a two-hour idle limit.
 
-1. Strips all non-Normal components (`.`, `..`, prefix, root)
-2. Joins onto the canonical root
-3. Canonicalizes the result
-4. Asserts the result starts with the canonical root
-5. Returns `AppError::Forbidden` on violation
-
-### Atomic writes
-
-File saves use a write-then-rename pattern:
-
-1. Write to `{dir}/.rustyfile_tmp_{uuid}`
-2. `sync_all()` to flush to disk
-3. `rename()` to the target path
-
-This prevents partial writes from being visible if the process crashes mid-write.
-
-### Double-check cache pattern
-
-Thumbnail and HLS segment generation both use:
-
-1. Check if cached file exists → return if yes
-2. Acquire semaphore permit (limits concurrency)
-3. Check again (another request may have generated it while waiting)
-4. Generate and cache
-
-This prevents thundering herd problems when many requests hit the same uncached resource.
-
-### Error handling
-
-`AppError` is a single enum implementing `IntoResponse`. Internal errors (Database, Pool, Io, Json) are logged at `error!` level but return a generic "Internal server error" to clients — no stack traces or paths leak.
-
-## Dependencies (backend)
-
-| Category | Crate | Purpose |
-|----------|-------|---------|
-| Web | axum, tower, tower-http | Routing, middleware |
-| Async | tokio, tokio-util, futures-util | Runtime, streaming |
-| Database | rusqlite (bundled), deadpool-sqlite | SQLite with pool |
-| Auth | jsonwebtoken, argon2, rand | JWT + password hashing |
-| Config | figment, clap | Layered config + CLI |
-| Serialization | serde, serde_json | JSON handling |
-| Caching | moka, dashmap | In-memory caches |
-| Media | image, fast_image_resize, blake3 | Thumbnails, cache keys |
-| Filesystem | notify, notify-debouncer-full | Change detection |
-| Upload | base64, uuid | TUS protocol support |
-| Rate limiting | governor | Login rate limiter |
-| Error | thiserror, anyhow | Error types |
-| Logging | tracing, tracing-subscriber | Structured logging |
-| Embedding | rust-embed | Frontend in binary |
+Background jobs remove expired uploads and shares, stale media files and idle rate limiter entries.
+See [media requests](/api/media/) for client behavior.

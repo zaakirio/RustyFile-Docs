@@ -1,115 +1,55 @@
 ---
-title: Frontend Architecture
-description: React SPA structure — routing, state management, and component design.
+title: Frontend
+description: Understand the React routes, browser session, listing updates, editor and transfer queue.
 ---
 
-## Tech stack
+## Build and routing
 
-| Technology | Version | Purpose |
-|-----------|---------|---------|
-| React | 19 | UI framework |
-| TypeScript | 6 | Type safety |
-| React Router | 7 | Client-side routing |
-| Tailwind CSS | 4 | Utility-first styling |
-| Vite | 8 | Build tool + dev server |
-| tus-js-client | 4 | Resumable uploads |
-| iconoir-react | 7 | Icon library |
+Vite builds the React 19 and TypeScript application with Tailwind CSS 4.
+Build the interface before compiling the [release binary](/getting-started/installation/#from-source) so the embedded files match the API.
 
-## Routing
+`frontend/src/App.tsx` defines the browser routes.
+React Router loads the browser, editor, player, preview and share pages on demand.
 
-```
-/login          → LoginPage (also handles first-run setup)
-/browse/*       → BrowserPage (directory listing + search)
-/edit/*         → EditorPage (text file editor)
-/play/*         → PlayerPage (video/audio player)
-/preview/*      → PreviewPage (image/document preview)
-```
+| Route | Purpose |
+| --- | --- |
+| `/login` | Initial setup or sign-in |
+| `/browse/*` | Folder listing, search and file actions |
+| `/edit/*` | CodeMirror text editor |
+| `/play/*` | Direct audio and video playback |
+| `/preview/*` | File preview |
+| `/shares` | Review and revoke share links |
+| `/share/:token` | Public link for a recipient |
 
-All routes except `/login` are protected by an auth guard in `App.tsx`. Pages are loaded via `React.lazy` for code splitting.
+## Session lifecycle
 
-## State management
+The authentication provider checks setup status on startup.
+If setup is complete, it attempts to refresh the session.
+The browser manages the HttpOnly cookie and React holds the returned user.
+The public share page can open without an administrator session.
 
-No external state library. State is managed through:
+## Directory state
 
-- **`useAuth`** — Auth context provider wrapping the app. Manages token, user, login/logout/refresh. Stores token in memory (not localStorage). A `rustyfile:auth-expired` custom window event triggers automatic logout.
-- **`useFiles`** — Directory listing, delete, and create-directory operations. Wraps the API client.
-- **`useTusUpload`** — Upload queue with concurrency control (max 3). Manages TUS lifecycle, progress tracking, and cancellation.
-- **`useSearch`** — Search with debounced input. Wraps the `/api/fs/search` endpoint with type/size/date filters.
-- **`useDragDrop`** — Drag-and-drop event handling. Falls back to file picker.
+`useFiles` requests a page from [the entries API](/api/filesystem/#list-a-directory).
+`useSearch` queries the search index separately.
+A directory page contains up to 100 entries and a search page up to 50.
+Selections refer to the current page.
 
-## API client
+`useFileEvents` opens an `EventSource` for `/api/events`.
+It groups nearby events for the displayed folder before requesting a fresh listing.
 
-`api/client.ts` provides a fetch wrapper that:
+## Editing and playback
 
-- Automatically attaches the Bearer token from auth context
-- Parses JSON responses
-- On `401` from any non-auth endpoint, dispatches `rustyfile:auth-expired` to trigger logout
-- Throws `ApiClientError` with `status` and `code` fields for error handling
+The editor keeps the loaded revision with the text and supplies it when saving.
+Saving stays disabled after an unsuccessful read.
+When the server reports a conflict, keep the draft until you can merge it with the current file.
 
-## Component structure
+The media player reads the original file with byte-range requests.
+A separate [HLS API](/api/media/#hls-streaming) serves clients that request transcoding.
 
-```
-Layout
-├── Sidebar (desktop navigation, quicklinks, storage meter placeholder)
-├── BottomNav (mobile tab bar)
-└── Page content
-    ├── Breadcrumbs (clickable path segments)
-    ├── FileList → FileRow (sortable directory listing)
-    ├── UploadManager (progress panel)
-    ├── UploadFAB (mobile floating action button)
-    ├── DropZone (drag-over overlay)
-    └── VideoControls (scrubber, play/pause, volume, fullscreen)
-```
+## Uploads
 
-## Build
-
-```bash
-cd frontend
-pnpm install
-pnpm build    # tsc -b && vite build → frontend/dist/
-pnpm dev      # dev server on :5173, proxies /api/* to :8080
-```
-
-The production build outputs hashed assets to `frontend/dist/`. When the Rust binary is built with `--features embed-frontend` (default), these files are embedded via `rust-embed` and served with immutable cache headers.
-
-## Design system
-
-The UI follows "The Industrial Monolith" — a brutalist design language built for speed and clarity.
-
-### Color tokens
-
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--color-background` | `#090909` | Page background |
-| `--color-surface` | `#141414` | Card/panel backgrounds |
-| `--color-surface-high` | `#201F1F` | Elevated surfaces |
-| `--color-surface-bright` | `#353534` | Highlighted surfaces |
-| `--color-borders` | `#2C2C2C` | Borders and dividers |
-| `--color-primary` | `#E45301` | Primary orange accent |
-| `--color-primary-light` | `#FFB599` | Light orange variant |
-| `--color-primary-container` | `#F76015` | Action buttons |
-| `--color-text-main` | `#F2F2F2` | Body text |
-| `--color-muted` | `#7A7A7A` | Secondary text |
-| `--color-outline` | `#A98A7E` | Tertiary/outline color |
-
-### Typography
-
-| Font | Usage |
-|------|-------|
-| **Space Grotesk** (400–700) | Headlines, display, navigation |
-| **JetBrains Mono** (400–700) | Metadata, labels, code, data |
-
-### Design rules
-
-- **0px border radius** everywhere — sharp corners, no exceptions
-- **Hard shadows** (`4px 4px 0px 0px #000`) — physical offset, never blurred
-- **2% noise texture** overlay via SVG filter for analog depth
-- **Surface hierarchy** — stacked plates: background → surface → surface-high → bright
-- **No divider lines** — use background color shifts between sections
-
-### Responsive layout
-
-Desktop uses a sidebar with navigation and quicklinks. Mobile switches to a bottom tab bar (Browse, Editor, Media, Stash).
-
-![Mobile file browser](../../../assets/screenshots/file-browser-mobile.png)
-![Mobile media player](../../../assets/screenshots/media-player-mobile.png)
+`useTusUpload` manages the signed-in queue with `tus-js-client`.
+Each queued item keeps its initial destination when the user changes folders.
+The queue lives in the current page session.
+Public drop links use multipart form uploads instead.

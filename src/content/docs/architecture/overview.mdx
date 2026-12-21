@@ -1,114 +1,60 @@
 ---
-title: Architecture Overview
-description: High-level system architecture of RustyFile — how the backend, frontend, and database fit together.
+title: Architecture overview
+description: See how the Rust server, browser, filesystem, SQLite and media tools work together.
 ---
 
-import { FileTree } from '@astrojs/starlight/components';
+## Deployment
 
-## System diagram
+The RustyFile release binary serves the web app and HTTP API.
+In a public deployment, a reverse proxy handles HTTPS and forwards requests to the private HTTP port.
 
+```text
+Browser
+  |
+  HTTPS
+  |
+Reverse proxy
+  |
+  HTTP
+  |
+RustyFile (Axum and Tokio)
+  |-- Embedded web assets
+  |-- Served folder
+  |-- SQLite database
+  |-- Upload and media caches
+  |-- FFmpeg and ffprobe for HLS
 ```
-┌─────────────┐     HTTPS      ┌───────────────┐     HTTP      ┌──────────────────┐
-│   Browser    │ ──────────────→│ Reverse Proxy │ ────────────→│    RustyFile      │
-│  (React SPA) │ ←──────────────│ (nginx/Caddy) │ ←────────────│   (Axum/Tokio)   │
-└─────────────┘                └───────────────┘              └──────┬───────────┘
-                                                                     │
-                                           ┌─────────────────────────┼─────────────┐
-                                           │                         │             │
-                                      ┌────▼────┐            ┌──────▼──┐    ┌─────▼─────┐
-                                      │ SQLite  │            │  Files  │    │  FFmpeg   │
-                                      │ (WAL)   │            │  (disk) │    │ (optional)│
-                                      └─────────┘            └─────────┘    └───────────┘
-```
 
-## Tech stack
+The [frontend](/architecture/frontend/) uses React and TypeScript.
+The [backend](/architecture/backend/) reads files from disk and uses [SQLite](/architecture/database/) for application state and search.
+Install the optional media tools only if your clients need HLS.
 
-| Layer | Technology |
-|-------|-----------|
-| HTTP framework | Axum 0.8 |
-| Async runtime | Tokio (multi-threaded) |
-| Database | SQLite (bundled via rusqlite, WAL mode) |
-| Connection pool | deadpool-sqlite (4 connections) |
-| Auth | JWT HS256 + Argon2id |
-| Config | Figment (TOML + env + defaults) + Clap (CLI) |
-| Logging | tracing + tracing-subscriber (pretty or JSON) |
-| Frontend | React 19 + TypeScript + Tailwind CSS 4 |
-| Build | Cargo (Rust) + Vite (frontend) |
-| Frontend embedding | rust-embed (optional, default on) |
+## Follow a file edit
 
-## Project structure
+1. The browser requests the file with `content=true`.
+   The server reads its UTF-8 bytes and returns the text and revision.
+2. The editor sends the changed text in a `PUT` with the revision in `If-Match`.
+3. The server checks the revision and publishes the edit or reports a conflict.
+4. A successful save invalidates the parent listing and queues an index update.
+   The filesystem watcher also sends directory events to connected browsers.
 
-<FileTree>
-- src/
-  - main.rs — Entry point, startup wiring
-  - lib.rs — Module declarations
-  - config.rs — Layered configuration
-  - state.rs — Shared AppState
-  - error.rs — Unified error type
-  - frontend.rs — Embedded SPA serving
-  - api/
-    - mod.rs — Router + middleware stack
-    - auth.rs — Login, logout, refresh
-    - setup.rs — First-run admin creation
-    - files.rs — Browse, create, delete, rename
-    - download.rs — Range-request file streaming
-    - tus.rs — TUS 1.0 upload protocol
-    - thumbs.rs — Image thumbnails
-    - hls.rs — HLS playlist + segments
-    - search.rs — Full-text search endpoint
-    - health.rs — Health check
-    - middleware/
-      - auth.rs — JWT validation middleware
-      - rate_limit.rs — Per-IP API rate limiting
-  - db/
-    - mod.rs — Pool, migrations, interact helper
-    - user_repo.rs — User CRUD + password hashing
-  - services/
-    - file_ops.rs — Path safety, listing, atomic writes
-    - cache.rs — Directory listing cache (moka)
-    - thumbnail.rs — Image resize + disk cache
-    - transcoder.rs — FFmpeg HLS transcoder
-    - search_index.rs — SQLite FTS5 search indexer
-- frontend/
-  - src/
-    - App.tsx — Router, auth guard
-    - api/client.ts — Fetch wrapper, token management
-    - hooks/ — useAuth, useFiles, useTusUpload, useDragDrop, useSearch
-    - pages/ — LoginPage, BrowserPage, EditorPage, PlayerPage, PreviewPage
-    - components/ — Layout, FileList, UploadManager, VideoControls
-    - lib/ — Types, path utils, formatting
-- migrations/
-  - V1__initial_schema.sql
-  - V2__tus_and_cache.sql
-  - V3__search_index.sql
-- Cargo.toml
-- Dockerfile
-- Makefile
-</FileTree>
+See the [request example](/api/filesystem/#read-and-save-text) for conflict recovery.
 
-## Request lifecycle
+## Source map
 
-1. Request arrives at Axum router
-2. Tower middleware stack applies: CORS, compression (gzip/brotli), security headers, tracing, timeout, body limit
-3. For protected routes, `require_auth` middleware extracts JWT (Bearer header or cookie), validates signature and expiry, looks up user in SQLite, injects `User` as an Axum extension
-4. Handler executes business logic (file ops, uploads, etc.)
-5. Response flows back through middleware (compression, tracing span close)
+| Location | Responsibility |
+| --- | --- |
+| `src/main.rs`, `src/state.rs` | Startup, shared services and background jobs |
+| `src/config.rs` | CLI, environment and TOML settings |
+| `src/api/` | Routes, authentication, rate limits and request handling |
+| `src/services/` | File operations, archives, search, watcher, caches and media processing |
+| `src/db/`, `migrations/` | SQLite access, schema changes, users and shares |
+| `src/frontend.rs` | Serve the compiled user interface |
+| `frontend/src/` | React routes, hooks, components and API client |
 
-## Shared state
+## Deployment boundary
 
-All handlers share an `AppState` struct containing:
-
-- SQLite connection pool
-- Canonical root path
-- Configuration values (Arc-wrapped)
-- JWT secret
-- Directory listing cache (moka)
-- HLS source mapping (moka cache)
-- Thumbnail worker and HLS transcoder
-- Login rate limiter (10 attempts / 15 min per IP)
-- API rate limiter (configurable, default 60/min per IP)
-- Token blocklist (moka cache)
-- Blocked upload extensions (pre-parsed HashSet)
-- Search indexer (SearchIndexer)
-- Setup guard (AtomicBool + deadline)
-- Dummy hash for constant-time login failure
+Use one RustyFile process for a given installation.
+The database and files persist on disk.
+Rate limits, edit coordination, token revocations, HLS source mappings and event subscriptions live in the running process.
+See [trade-offs](/reference/trade-offs/) for the operational impact.

@@ -1,124 +1,66 @@
 ---
-title: TUS Upload API
-description: Resumable file uploads via the TUS 1.0 protocol.
+title: Resumable upload API
+description: Create a TUS upload, append bytes, recover the current offset and cancel a transfer.
 ---
 
-All TUS endpoints require authentication.
+## Create an upload
 
-## Protocol info
+Use a [session cookie](/guides/authentication/#use-curl) for TUS requests.
+`OPTIONS /api/tus` advertises TUS 1.0.0 with creation and termination.
 
-```http
-OPTIONS /api/tus/
+This example uploads the five bytes `hello` to a new file named `hello.txt` in the root.
+Use a free filename.
+Each `Upload-Metadata` value is Base64-encoded UTF-8.
+To target an existing `docs` folder, append `,destination ZG9jcw==` to the metadata header.
+
+```bash
+curl -fsSi -b "$jar" -X POST "$base/api/tus" \
+  -H 'Tus-Resumable: 1.0.0' \
+  -H 'Upload-Length: 5' \
+  -H 'Upload-Metadata: filename aGVsbG8udHh0'
 ```
 
-Returns TUS protocol capabilities in response headers:
+Expect `201 Created` with a relative `Location` such as `/api/tus/{id}` and an `Upload-Expires` header.
+Copy the returned location into the next example.
+The declared length must fit `max_upload_bytes`, which defaults to 50 MiB.
+A value of zero creates an empty file without a `PATCH`.
 
-```
-Tus-Resumable: 1.0.0
-Tus-Version: 1.0.0
-Tus-Extension: creation,termination
-Tus-Max-Size: 0 (unlimited)
-```
+## Send bytes
 
----
-
-## Create upload
-
-```http
-POST /api/tus/
-```
-
-Initialize a new resumable upload.
-
-**Request headers:**
-
-| Header | Required | Description |
-|--------|----------|-------------|
-| `Upload-Length` | Yes | Total file size in bytes |
-| `Upload-Metadata` | Yes | Base64-encoded key-value pairs |
-
-**Metadata keys:**
-
-| Key | Required | Description |
-|-----|----------|-------------|
-| `filename` | Yes | Original filename |
-| `destination` | No | Target directory path (defaults to root) |
-
-**Response** `201`:
-```
-Location: /api/tus/550e8400-e29b-41d4-a716-446655440000
-Tus-Resumable: 1.0.0
-Upload-Offset: 0
+```bash
+location=/api/tus/REPLACE-WITH-ID
+printf 'hello' | curl -fsSi -b "$jar" -X PATCH "$base$location" \
+  -H 'Tus-Resumable: 1.0.0' \
+  -H 'Upload-Offset: 0' \
+  -H 'Content-Type: application/offset+octet-stream' \
+  --data-binary @-
 ```
 
----
+A successful chunk returns `204 No Content` with the next `Upload-Offset`.
+In this example, the new offset is 5 and the file is complete.
+The server refuses to overwrite an existing destination.
 
-## Query offset
+## Resume
 
-```http
-HEAD /api/tus/{id}
+After an interruption, check how many bytes the server accepted.
+
+```bash
+curl -fsSI -b "$jar" -H 'Tus-Resumable: 1.0.0' "$base$location"
 ```
 
-Check how many bytes have been received. Use this to resume an interrupted upload.
+Read `Upload-Offset` and `Upload-Length`.
+If the offset is smaller than the length, resume the local file at that byte and use the same value in the next `PATCH`.
+A `409 Conflict` can mean an offset mismatch or a destination conflict.
+Check both before retrying.
 
-**Response** `200`:
-```
-Upload-Offset: 5242880
-Upload-Length: 104857600
-Tus-Resumable: 1.0.0
-```
+## Cancel
 
----
+For an incomplete transfer, send `DELETE` to the upload location.
 
-## Upload chunk
-
-```http
-PATCH /api/tus/{id}
+```bash
+curl -fsSi -b "$jar" -X DELETE -H 'Tus-Resumable: 1.0.0' "$base$location"
 ```
 
-Append a chunk of data to the upload.
-
-**Request headers:**
-
-| Header | Value |
-|--------|-------|
-| `Content-Type` | `application/offset+octet-stream` |
-| `Upload-Offset` | Current byte offset (must match server's offset) |
-
-**Request body:** Raw bytes of the chunk.
-
-**Response** `204`:
-```
-Upload-Offset: 10485760
-Tus-Resumable: 1.0.0
-```
-
-When the upload is complete (`Upload-Offset` equals `Upload-Length`), the file is atomically moved to the destination directory and the directory listing cache is invalidated.
-
-**Errors:**
-- `404` — Upload ID not found or expired
-- `409` — Offset mismatch (client and server out of sync)
-
----
-
-## Cancel upload
-
-```http
-DELETE /api/tus/{id}
-```
-
-Cancel an in-progress upload and delete the temp file.
-
-**Response** `204`: No content.
-
----
-
-## Lifecycle
-
-| Event | Behavior |
-|-------|----------|
-| Upload created | DB row + empty temp file in `{cache_dir}/uploads/{uuid}` |
-| Chunk received | Appended with `fsync`, DB offset updated |
-| Upload complete | Temp file renamed to `{destination}/{filename}`, cache invalidated |
-| Upload expired | Purged after `tus_expiry_hours` (default 24h) by background task |
-| Server restart | Orphaned `.rustyfile_tmp_*` files cleaned up on startup |
+A successful cancellation returns `204 No Content`.
+Incomplete uploads expire after 24 hours by default.
+[Drop links](/api/filesystem/#recipient-requests) use multipart uploads.

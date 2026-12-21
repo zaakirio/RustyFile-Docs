@@ -1,51 +1,32 @@
 ---
-title: Production Checklist
-description: Essential checks before deploying RustyFile to production.
+title: Production checklist
+description: Prepare storage, protect setup, monitor the service and upgrade from 0.1.4.
 ---
 
-## Checklist
+## Before opening access
 
-### Security
+1. Choose a dedicated service account and limit its filesystem access to the intended directories.
+2. Keep the database, backups, logs and cache outside the served root.
+   Allow enough free space for uploads, temporary copies, extraction and media caches.
+3. Finish [first run](/getting-started/first-run/) over a private connection.
+4. Configure an [HTTPS reverse proxy](/deployment/reverse-proxy/), restrict direct access to the HTTP port and leave `secure_cookie` enabled.
+5. Check login, upload, download, share revocation and restart using disposable files.
 
-- [ ] **Strong admin password** — minimum 10 characters, use a password manager
-- [ ] **TLS enabled** — always run behind a reverse proxy with HTTPS
-- [ ] **Trusted proxies configured** — set `RUSTYFILE_TRUSTED_PROXIES` to your proxy IPs so rate limiting uses real client IPs
-- [ ] **CORS restricted** — set `RUSTYFILE_CORS_ORIGINS` to your domain (default is `same-origin`)
-- [ ] **Secure cookies enabled** — `RUSTYFILE_SECURE_COOKIE=true` (default) requires HTTPS; set to `false` only for local development
-- [ ] **Blocked extensions reviewed** — `RUSTYFILE_BLOCKED_UPLOAD_EXTENSIONS` blocks dangerous file types by default (`.php`, `.exe`, `.sh`, etc.); customize if needed
-- [ ] **API rate limit tuned** — `RUSTYFILE_API_RATE_LIMIT` (default 60/min per IP) protects search, thumbnail, and HLS endpoints
+## Systemd unit
 
-### Storage
-
-- [ ] **Root directory correct** — `--root` points to the files you want to serve, not `/` or a system directory
-- [ ] **Data directory persistent** — database and caches survive restarts (named Docker volume or persistent path)
-- [ ] **Disk space** — enough room for database, thumbnail cache, HLS cache, and TUS temp files
-
-### Operations
-
-- [ ] **JSON logs** — use `--log-format json` for structured log ingestion
-- [ ] **Log level** — set to `info` or `warn` (not `debug` in production)
-- [ ] **Reverse proxy body limit** — nginx `client_max_body_size` matches your upload needs
-- [ ] **Health check** — monitor `GET /api/health` for `{"status": "ok"}`
-- [ ] **Restart policy** — Docker `restart: unless-stopped` or systemd `Restart=on-failure`
-
-### Optional
-
-- [ ] **FFmpeg installed** — required only if you need HLS video transcoding
-- [ ] **JWT expiry tuned** — default 2 hours, adjust for your security needs
-- [ ] **Setup timeout** — consider reducing `setup_timeout_minutes` in sensitive environments
-
-## Systemd unit (non-Docker)
+Install the binary at `/usr/local/bin/rustyfile` and create a `rustyfile` account with access to `/srv/files`.
+This example runs behind a proxy on the same host.
 
 ```ini title="/etc/systemd/system/rustyfile.service"
 [Unit]
-Description=RustyFile File Browser
+Description=RustyFile
 After=network.target
 
 [Service]
-Type=simple
 User=rustyfile
-ExecStart=/usr/local/bin/rustyfile --root /srv/files --data-dir /var/lib/rustyfile --log-format json
+StateDirectory=rustyfile
+WorkingDirectory=/var/lib/rustyfile
+ExecStart=/usr/local/bin/rustyfile --host 127.0.0.1 --root /srv/files --data-dir /var/lib/rustyfile --cache-dir /var/lib/rustyfile/cache --log-format json
 Restart=on-failure
 RestartSec=5
 
@@ -54,17 +35,33 @@ WantedBy=multi-user.target
 ```
 
 ```bash
+sudo systemctl daemon-reload
 sudo systemctl enable --now rustyfile
+sudo journalctl -u rustyfile -n 50
 ```
+
+## Upgrade to 0.2.0
+
+1. Record your current version, settings, paths and volume names.
+   Complete active uploads and stop the service before copying its state.
+2. Back up the served files, configuration, state directory and any separate upload cache.
+   Include the SQLite database and any adjacent journal files.
+   Test that you can restore the copy.
+3. Install the [0.2.0 binary](/getting-started/installation/) or switch to [the pinned container image](/deployment/docker/).
+   Restart with the same data volume and served root.
+4. Check the startup logs.
+   The application migrates the database automatically.
+   Upgrading from schema 3 introduces the share link table and full-text index.
+5. Sign in with the existing account.
+   Open an existing file, search for a word in a small text document, upload a test file and compare the downloaded bytes.
+   Repeat the checks after a restart.
+
+If you must roll back, stop the new version and restore a matching backup with the previous version.
+Preserve any files changed since the backup separately.
 
 ## Monitoring
 
-The health endpoint reports both service and database status:
-
-```bash
-curl http://localhost:8080/api/health
-# {"status": "ok", "db": "connected"}
-# {"status": "degraded", "db": "unreachable"}
-```
-
-Use this with your monitoring tool (Uptime Kuma, Grafana, etc.) to alert on degraded status.
+Check `GET /api/health` for `status` equal to `ok` and `db` equal to `connected`.
+A response with `status` equal to `degraded` indicates a database problem even when the HTTP status is 200.
+Track disk space on both state and file volumes and review logs for failed writes or indexing errors.
+Restrict access to logs because requests can include filenames and share URLs.

@@ -1,89 +1,54 @@
 ---
 title: Media API
-description: Image thumbnails and HLS video streaming endpoints.
+description: Download files, request HTTP byte ranges, get image thumbnails and play HLS segments.
 ---
 
-All media endpoints require authentication.
+## Download a file
+
+Use `GET /api/fs/download/{path}` with a [session cookie](/guides/authentication/#use-curl).
+The default disposition is an attachment.
+Request `?inline=true` to let the browser display supported media.
+The server keeps active content such as HTML, SVG and XML as attachments.
+
+```bash
+curl -fsS -b "$jar" -H 'Range: bytes=0-1023' \
+  "$base/api/fs/download/video.mp4?inline=true" -o sample.bin
+```
+
+A valid single range returns `206 Partial Content` and `Content-Range`.
+An unsatisfiable or multiple range request returns `416`.
+Clients can use `If-None-Match` or `If-Modified-Since` for conditional downloads.
+An unchanged file can return `304 Not Modified`.
+Use the [text revision](/api/filesystem/#read-and-save-text) for editing.
 
 ## Thumbnails
 
-### Get thumbnail
+`GET /api/thumbs/{path}` returns a JPEG thumbnail for a supported image.
+The server stores generated thumbnails under `data_dir/cache/thumbs`.
+A thumbnail URL can change its content, so clients must revalidate it before reuse.
 
-```http
-GET /api/thumbs/{path}
+```bash
+curl -fsS -b "$jar" "$base/api/thumbs/photos/lake.jpg" -o preview.jpg
 ```
-
-Returns a JPEG thumbnail (max 300px in either dimension) for supported image files.
-
-**Supported source formats:** JPEG, PNG, WebP
-
-**Response headers:**
-```
-Content-Type: image/jpeg
-Cache-Control: public, max-age=86400, immutable
-```
-
-**Cache behavior:**
-- Thumbnails are cached to disk at `{data_dir}/cache/thumbs/{key}.jpg`
-- Cache key: first 24 hex characters of `blake3(path + file_size + mtime)`
-- Regenerated only when the source file changes (size or mtime differs)
-- Max 4 concurrent thumbnail generations (semaphore-limited)
-
-**Errors:**
-- `404` — File not found or not a supported image format
-
----
 
 ## HLS streaming
 
-### Get playlist
+The [web player](/guides/video-streaming/) uses the original media file.
+Clients that need HLS can explicitly request a playlist.
+The server needs `ffprobe` and `ffmpeg` with H.264 and AAC encoding support.
 
-```http
-GET /api/hls/playlist/{path}
+```bash
+curl -fsS -b "$jar" "$base/api/hls/playlist/video.mp4" -o video.m3u8
 ```
 
-Returns an m3u8 playlist for the requested video file. RustyFile probes the video duration with `ffprobe` and generates 10-second segments.
+Fetch the listed segment URLs with the same session.
+They use `/api/hls/segment/{source_key}/{index}.ts`.
+The server transcodes segments on demand and stores them under `data_dir/cache/hls`.
+Use the playlist's durations and URLs.
+After a restart or if the source key expires, request a fresh playlist.
 
-**Response:**
-```
-Content-Type: application/vnd.apple.mpegurl
-```
+## Subtitles
 
-```txt
-#EXTM3U
-#EXT-X-VERSION:3
-#EXT-X-TARGETDURATION:10
-#EXT-X-MEDIA-SEQUENCE:0
-#EXTINF:10.000,
-/api/hls/segment/a1b2c3d4e5f6.../0.ts
-#EXTINF:10.000,
-/api/hls/segment/a1b2c3d4e5f6.../1.ts
-...
-#EXT-X-ENDLIST
-```
-
----
-
-### Get segment
-
-```http
-GET /api/hls/segment/{source_key}/{index}
-```
-
-Returns a transcoded MPEG-TS segment. Segments are transcoded on-demand and cached.
-
-**Response headers:**
-```
-Content-Type: video/mp2t
-Cache-Control: public, max-age=86400, immutable
-```
-
-**Transcoding settings:** H.264 (veryfast preset, CRF 23) + AAC (128k).
-
-**Errors:**
-- `404` — Unknown source key (server may have restarted since playlist was generated)
-- `500` — FFmpeg not found or transcoding failed
-
-:::caution
-The source key mapping is stored in memory. If the server restarts between a playlist request and segment requests, segment requests will return 404. Re-request the playlist to re-register the mapping.
-:::
+`GET /api/entries/{path}` can include a `subtitles` array for a video.
+It lists matching VTT, SRT, ASS or SSA sidecar filenames.
+Use the download route to retrieve those files.

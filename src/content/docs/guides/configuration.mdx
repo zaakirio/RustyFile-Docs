@@ -1,79 +1,98 @@
 ---
 title: Configuration
-description: All configuration options for RustyFile — CLI flags, environment variables, and TOML config.
+description: Set RustyFile paths, cookie policy, limits, logging and network settings.
 ---
-
-import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Precedence
 
-Configuration is layered (highest priority first):
+Command-line arguments override environment variables.
+Environment variables override `config.toml`, which overrides the built-in defaults.
+Restart RustyFile after changing settings.
 
-1. **CLI flags** — `--port 3000`
-2. **Environment variables** — `RUSTYFILE_PORT=3000`
-3. **Config file** — `config.toml`
-4. **Compiled defaults**
+The examples below set the same port.
+Use whichever method fits your deployment.
 
-## All options
-
-| Option | CLI Flag | Env Var | Default | Description |
-|--------|----------|---------|---------|-------------|
-| host | `--host` | `RUSTYFILE_HOST` | `0.0.0.0` | Bind address |
-| port | `--port` | `RUSTYFILE_PORT` | `8080` | Listen port |
-| root | `--root` | `RUSTYFILE_ROOT` | `./data` | Filesystem root to serve |
-| data_dir | `--data-dir` | `RUSTYFILE_DATA_DIR` | `./rustyfile-data` | Database and persistent data |
-| cache_dir | `--cache-dir` | `RUSTYFILE_CACHE_DIR` | `{data_dir}/cache` | Thumbnails, HLS segments, TUS temp files |
-| log_level | `--log-level` | `RUSTYFILE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| log_format | `--log-format` | `RUSTYFILE_LOG_FORMAT` | `pretty` | `pretty` or `json` |
-| jwt_expiry_hours | `--jwt-expiry-hours` | `RUSTYFILE_JWT_EXPIRY_HOURS` | `2` | JWT token lifetime in hours |
-| min_password_length | `--min-password-length` | `RUSTYFILE_MIN_PASSWORD_LENGTH` | `10` | Minimum password length |
-| max_password_length | `--max-password-length` | `RUSTYFILE_MAX_PASSWORD_LENGTH` | `128` | Maximum password length (Argon2 DoS guard) |
-| setup_timeout_minutes | `--setup-timeout-minutes` | `RUSTYFILE_SETUP_TIMEOUT_MINUTES` | `5` | First-run setup window duration |
-| cors_origins | `--cors-origins` | `RUSTYFILE_CORS_ORIGINS` | `same-origin` | Comma-separated allowed origins, or `*` for any |
-| max_upload_bytes | `--max-upload-bytes` | `RUSTYFILE_MAX_UPLOAD_BYTES` | `52428800` | Non-TUS upload body limit (50 MB) |
-| max_listing_items | `--max-listing-items` | `RUSTYFILE_MAX_LISTING_ITEMS` | `10000` | Max items returned in directory listing |
-| trusted_proxies | `--trusted-proxies` | `RUSTYFILE_TRUSTED_PROXIES` | `127.0.0.1` | Comma-separated IPs for `X-Forwarded-For` |
-| tus_expiry_hours | `--tus-expiry-hours` | `RUSTYFILE_TUS_EXPIRY_HOURS` | `24` | Hours before incomplete uploads are purged |
-| secure_cookie | `--secure-cookie` | `RUSTYFILE_SECURE_COOKIE` | `true` | Set Secure flag on auth cookies (requires HTTPS) |
-| blocked_upload_extensions | `--blocked-upload-extensions` | `RUSTYFILE_BLOCKED_UPLOAD_EXTENSIONS` | `.php,.sh,.exe,...` | Comma-separated blocked file extensions for uploads |
-| api_rate_limit | `--api-rate-limit` | `RUSTYFILE_API_RATE_LIMIT` | `60` | Max API requests per IP per minute (search, thumbnails, HLS) |
-
-## Config file
-
-<Tabs>
-  <TabItem label="config.toml">
-    ```toml title="config.toml"
-    host = "0.0.0.0"
-    port = 8080
-    root = "/srv/files"
-    data_dir = "/var/lib/rustyfile"
-    log_level = "info"
-    log_format = "json"
-    jwt_expiry_hours = 8
-    cors_origins = "https://files.example.com"
-    secure_cookie = true
-    ```
-  </TabItem>
-  <TabItem label="Environment">
-    ```bash title=".env"
-    RUSTYFILE_ROOT=/srv/files
-    RUSTYFILE_PORT=8080
-    RUSTYFILE_DATA_DIR=/var/lib/rustyfile
-    RUSTYFILE_LOG_FORMAT=json
-    RUSTYFILE_JWT_EXPIRY_HOURS=8
-    ```
-  </TabItem>
-</Tabs>
-
-Place the config file as `config.toml` in the working directory where RustyFile is launched.
-
-## Directory layout
-
+```bash
+./rustyfile --port 8081
 ```
-{data_dir}/
-├── rustyfile.db         # SQLite database
-└── cache/
-    ├── thumbs/          # Image thumbnail cache
-    ├── hls/             # HLS segment cache
-    └── uploads/         # In-progress TUS uploads
+
+```bash
+RUSTYFILE_PORT=8081 ./rustyfile
 ```
+
+```toml title="config.toml"
+[default]
+port = 8081
+```
+
+Put `config.toml` in the working directory and include the `[default]` heading.
+For example, the following settings suit a binary behind a local HTTPS proxy.
+
+```toml title="config.toml"
+[default]
+host = "127.0.0.1"
+port = 8080
+root = "/srv/files"
+data_dir = "/var/lib/rustyfile"
+cache_dir = "/var/lib/rustyfile/cache"
+secure_cookie = true
+trusted_proxies = "127.0.0.1"
+log_format = "json"
+```
+
+## Settings
+
+Convert `data_dir` to `--data-dir` on the command line or `RUSTYFILE_DATA_DIR` in the environment.
+The same naming rule applies to each key below.
+The tables show binary defaults.
+The [Docker image](/deployment/docker/) sets its own port and storage paths.
+
+### Storage and network
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `host` | `0.0.0.0` | Listen address |
+| `port` | `8080` | HTTP port |
+| `root` | `./data` | Files available in the browser |
+| `data_dir` | `./rustyfile-data` | Database and media caches |
+| `cache_dir` | `./rustyfile-data/cache` | Temporary TUS uploads |
+| `trusted_proxies` | `127.0.0.1` | Comma-separated proxy IP addresses trusted to forward client addresses |
+| `cors_origins` | `same-origin` | Browser origin policy or comma-separated origins |
+| `log_level` | `info` | Log filter |
+| `log_format` | `pretty` | Use `json` for structured logs |
+
+Set both `data_dir` and `cache_dir` when moving state.
+The default upload cache path is independent of `data_dir`.
+Keep both outside `root`.
+
+### Sessions
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `secure_cookie` | `true` | Require HTTPS for the session cookie |
+| `jwt_expiry_hours` | `2` | Session lifetime in hours |
+| `setup_timeout_minutes` | `5` | Time to create the first administrator after startup |
+| `min_password_length` | `10` | Minimum administrator password length in UTF-8 bytes |
+| `max_password_length` | `128` | Maximum password length in UTF-8 bytes |
+
+Use `--secure-cookie false` only for [local HTTP development](/getting-started/quick-start/).
+
+### Limits
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `max_upload_bytes` | `52428800` | Maximum declared TUS file size and upload request body limit |
+| `tus_expiry_hours` | `24` | Incomplete upload lifetime in hours |
+| `max_listing_items` | `10000` | Maximum entries in a directory page |
+| `api_rate_limit` | `60` | Per-IP requests per minute for search, thumbnails, HLS and public shares |
+| `blocked_upload_extensions` | See below | Comma-separated extensions to block |
+
+The server blocks these extensions by default.
+
+```text
+.php,.phtml,.php5,.sh,.bash,.cgi,.pl,.py,.rb,.exe,.bat,.cmd,.ps1,.msi,.dll,.so,.com,.scr,.vbs,.vbe,.wsf,.wsh,.jar
+```
+
+A custom list replaces the defaults.
+For multipart uploads, leave room for form fields and headers inside the request limit.
+Adjust any [reverse proxy](/deployment/reverse-proxy/) limits as well.

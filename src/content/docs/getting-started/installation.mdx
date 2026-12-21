@@ -1,93 +1,54 @@
 ---
 title: Installation
-description: Install RustyFile via binary download, Docker, or build from source.
+description: Install RustyFile 0.2.0 on Linux, run the container or build from source.
 ---
 
-import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+## Linux binary
 
-## Choose your method
+The [v0.2.0 release](https://github.com/zaakirio/RustyFile/releases/tag/v0.2.0) provides AMD64 and ARM64 archives.
+Choose `amd64` for x86-64 or `arm64` for AArch64.
+Run these commands in a new directory on Linux.
 
-<Tabs syncKey="install">
-  <TabItem label="Binary" icon="linux">
-    Download the latest release for your platform:
+```bash
+set -e
+arch=amd64
+name="rustyfile-0.2.0-linux-$arch"
+url="https://github.com/zaakirio/RustyFile/releases/download/v0.2.0"
+curl -fLO "$url/$name.tar.gz"
+curl -fLO "$url/$name.tar.gz.sha256"
+sha256sum -c "$name.tar.gz.sha256"
+tar -xzf "$name.tar.gz"
+install -m 755 "$name/rustyfile" ./rustyfile
+./rustyfile --version
+```
 
-    | Platform | Architecture | Download |
-    |----------|-------------|----------|
-    | Linux | x86_64 | `rustyfile-linux-amd64` |
-    | Linux | ARM64 | `rustyfile-linux-arm64` |
+The checksum must report `OK` before extraction.
+The archive contains a directory with the same base name as the archive.
+The final two commands copy the executable out of that directory and check its version.
+Continue with the [local quick start](/getting-started/quick-start/).
 
-    ```bash
-    chmod +x rustyfile-linux-amd64
-    mv rustyfile-linux-amd64 /usr/local/bin/rustyfile
-    ```
+## Docker
 
-    :::note
-    Pre-built binaries are available for Linux only. For macOS, build from source.
-    :::
-  </TabItem>
+```bash
+docker pull ghcr.io/zaakirio/rustyfile:0.2.0
+```
 
-  <TabItem label="Docker" icon="seti:docker">
-    ```bash
-    docker run -d \
-      --name rustyfile \
-      -p 8080:80 \
-      -v /your/files:/data \
-      -v rustyfile-config:/config \
-      rustyfile/rustyfile
-    ```
+See [Docker deployment](/deployment/docker/) for loopback ports, persistent storage, file ownership and Compose.
 
-    Or with Docker Compose:
+## From source
 
-    ```yaml title="docker-compose.yml"
-    services:
-      rustyfile:
-        image: rustyfile/rustyfile
-        ports:
-          - "8080:80"
-        volumes:
-          - /your/files:/data
-          - rustyfile-config:/config
-        restart: unless-stopped
+Install the Rust 1.91.0 toolchain, Node.js 24 and pnpm 12.21.0.
+Build the interface first so the release binary contains the web app.
 
-    volumes:
-      rustyfile-config:
-    ```
-  </TabItem>
+```bash
+git clone --branch v0.2.0 --depth 1 https://github.com/zaakirio/RustyFile.git
+cd RustyFile
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend run build
+cargo build --locked --release
+./target/release/rustyfile --version
+```
 
-  <TabItem label="From Source" icon="seti:rust">
-    **Prerequisites:** Rust 1.80+, optionally Node 22+ and pnpm for the frontend.
-
-    <Steps>
-    1. Clone the repository
-
-       ```bash
-       git clone https://github.com/zaakirio/rustyfile.git
-       cd rustyfile
-       ```
-
-    2. Build the frontend (optional — embedded by default)
-
-       ```bash
-       cd frontend && pnpm install && pnpm build && cd ..
-       ```
-
-    3. Build the binary
-
-       ```bash
-       cargo build --release
-       ```
-
-    4. The binary is at `target/release/rustyfile`
-    </Steps>
-
-    :::tip
-    The `embed-frontend` Cargo feature is enabled by default. It bakes the React frontend into the binary so you get a single self-contained file.
-    :::
-  </TabItem>
-</Tabs>
-
-## Requirements
-
-- **Runtime:** None. The binary is fully self-contained (SQLite is bundled).
-- **Optional:** FFmpeg + ffprobe on `PATH` for HLS video transcoding.
-- **Disk:** Database and caches are stored in `--data-dir` (default: `./rustyfile-data`).
+Use `./target/release/rustyfile` in place of `./rustyfile` in the quick start.
+The server bundles SQLite.
+Install `ffmpeg` and `ffprobe` on the server's executable search path if you plan to use the [HLS API](/api/media/).

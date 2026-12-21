@@ -1,98 +1,79 @@
 ---
-title: Reverse Proxy
-description: Configure nginx, Caddy, or Traefik in front of RustyFile for TLS and production use.
+title: Reverse proxy
+description: Serve RustyFile over HTTPS with nginx, Caddy or Traefik.
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+Expose the web app and `/api` together at the root of the same HTTPS origin.
+Keep the upstream HTTP port private.
+Complete [first run](/getting-started/first-run/) before opening the proxy to other users.
 
-RustyFile does not terminate TLS itself. Use a reverse proxy for HTTPS in production.
+## nginx
 
-<Tabs>
-  <TabItem label="nginx">
-    ```nginx title="/etc/nginx/sites-available/rustyfile"
-    server {
-        listen 443 ssl http2;
-        server_name files.example.com;
+Replace the hostname and certificate paths with your own.
+The streaming event endpoint needs an unbuffered response.
+The request limit must accommodate your largest individual request and any multipart overhead.
 
-        ssl_certificate     /etc/letsencrypt/live/files.example.com/fullchain.pem;
-        ssl_certificate_key /etc/letsencrypt/live/files.example.com/privkey.pem;
+```nginx
+server {
+    listen 443 ssl;
+    server_name files.example.com;
+    ssl_certificate /etc/letsencrypt/live/files.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/files.example.com/privkey.pem;
+    client_max_body_size 55m;
 
-        # Important for large file uploads
-        client_max_body_size 10G;
-
-        location / {
-            proxy_pass http://127.0.0.1:8080;
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
-
-            # WebSocket support (if needed in future)
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection "upgrade";
-        }
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 310s;
     }
+}
+```
 
-    server {
-        listen 80;
-        server_name files.example.com;
-        return 301 https://$server_name$request_uri;
-    }
-    ```
+This example assumes nginx receives connections directly from clients.
+If you have more than one proxy, determine the client IP at the trusted edge and forward that value.
 
-    :::caution
-    Set `client_max_body_size` high enough for your largest uploads. TUS uploads are chunked (5 MB), but non-TUS `PUT` uploads send the entire file at once.
-    :::
-  </TabItem>
+## Caddy
 
-  <TabItem label="Caddy">
-    ```txt title="Caddyfile"
-    files.example.com {
-        reverse_proxy localhost:8080
-    }
-    ```
+Point the hostname at your server and use this Caddyfile with a private local backend.
 
-    Caddy handles TLS automatically via Let's Encrypt. No additional configuration needed.
-  </TabItem>
+```txt
+files.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
 
-  <TabItem label="Traefik">
-    ```yaml title="docker-compose.yml"
-    services:
-      rustyfile:
-        image: rustyfile/rustyfile
-        labels:
-          - "traefik.enable=true"
-          - "traefik.http.routers.rustyfile.rule=Host(`files.example.com`)"
-          - "traefik.http.routers.rustyfile.tls=true"
-          - "traefik.http.routers.rustyfile.tls.certresolver=letsencrypt"
-          - "traefik.http.services.rustyfile.loadbalancer.server.port=80"
-        volumes:
-          - /your/files:/data
-          - rustyfile-config:/config
+## Traefik
 
-    volumes:
-      rustyfile-config:
-    ```
-  </TabItem>
-</Tabs>
+For an existing Traefik deployment with a `letsencrypt` certificate resolver, put the proxy and RustyFile on the same private Docker network.
+Add these labels to the RustyFile service in [Compose](/deployment/docker/#docker-compose).
+
+```yaml
+labels:
+  - "traefik.enable=true"
+  - "traefik.http.routers.rustyfile.rule=Host(`files.example.com`)"
+  - "traefik.http.routers.rustyfile.tls=true"
+  - "traefik.http.routers.rustyfile.tls.certresolver=letsencrypt"
+  - "traefik.http.services.rustyfile.loadbalancer.server.port=80"
+```
+
+Omit the host port if all access comes through the Docker network.
+Remove the local `RUSTYFILE_SECURE_COOKIE=false` override.
 
 ## Trusted proxies
 
-By default, RustyFile trusts `X-Forwarded-For` headers from `127.0.0.1` only. If your proxy runs on a different IP, add it:
-
-```bash
-RUSTYFILE_TRUSTED_PROXIES="127.0.0.1,10.0.0.1"
-```
-
-This ensures the rate limiter and logging use the real client IP, not the proxy's.
+Set `RUSTYFILE_TRUSTED_PROXIES` to the comma-separated IP addresses of the proxies that connect directly to RustyFile.
+The default is `127.0.0.1`.
+A container can see a bridge address instead.
+Use a valid, nonempty list.
+Empty or entirely invalid values cause the server to accept forwarded addresses from any peer.
 
 ## CORS
 
-If the frontend is served from a different origin (e.g., during development), configure allowed origins:
-
-```bash
-RUSTYFILE_CORS_ORIGINS="https://files.example.com,http://localhost:5173"
-```
-
-Default is `same-origin` (no cross-origin requests). Use `*` to allow all origins (not recommended for production).
+Keep the default `same-origin` for the embedded app.
+When a separate origin is necessary, list specific allowed origins in `RUSTYFILE_CORS_ORIGINS`.
+Preserve the public Host header so the server can check browser requests that change data.

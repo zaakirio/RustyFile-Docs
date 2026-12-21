@@ -1,46 +1,34 @@
 ---
-title: Error Codes
-description: HTTP error codes and error response format.
+title: API errors
+description: Interpret HTTP statuses and recover from conflicts, expired credentials and invalid ranges.
 ---
 
-## Response format
-
-All errors return a JSON body:
+Check the HTTP status first.
+Application errors usually include a JSON message.
 
 ```json
-{ "error": "Human-readable error message" }
+{"error":"Invalid username or password"}
 ```
 
-Internal errors (500) return a generic message to prevent information leakage. The actual error is logged server-side.
+Framework and proxy errors can use other formats.
+Check `Content-Type` before parsing a response.
+Use the status and operation to choose a recovery action.
 
-## Error codes
+| Status | Action |
+| --- | --- |
+| `400 Bad Request` | Check paths, query values, metadata and required fields. |
+| `401 Unauthorized` | Sign in again or verify the password on a protected link. |
+| `403 Forbidden` | Check the browser origin, path and server policy. |
+| `404 Not Found` | Check the path, upload URL or share expiry. |
+| `408 Request Timeout` | Check progress before repeating a write. |
+| `409 Conflict` | Check the destination, TUS offset or existing administrator. |
+| `410 Gone` | For initial setup, restart with the same state if no administrator exists. |
+| `412 Precondition Failed` | Preserve the draft, fetch the current revision and merge changes. |
+| `413 Payload Too Large` | Check body limits at the proxy and server. |
+| `416 Range Not Satisfiable` | Request one valid byte range. |
+| `429 Too Many Requests` | Wait before retrying and reduce parallel requests. |
+| `500 Internal Server Error` | Check server logs, disk space and permissions. |
 
-| HTTP Status | Meaning | When |
-|-------------|---------|------|
-| `400` | Bad Request | Invalid input, malformed JSON, validation failure |
-| `401` | Unauthorized | Missing, invalid, or expired token |
-| `403` | Forbidden | Authenticated but not allowed (e.g., insufficient role) |
-| `404` | Not Found | File, directory, or upload not found |
-| `409` | Conflict | File already exists (rename without `overwrite`), TUS offset mismatch |
-| `410` | Gone | Setup window has expired |
-| `428` | Precondition Required | Setup must be completed before this operation |
-| `429` | Too Many Requests | Rate limit exceeded — login (10 per 15 min per IP) or API endpoints (search, thumbnails, HLS — default 60 per min per IP) |
-| `500` | Internal Server Error | Database, I/O, or unexpected error (details logged, not returned) |
-
-## Common scenarios
-
-### 401 on previously-working requests
-
-Your token has expired. Call `POST /api/auth/refresh` to get a new one, or re-login. The web UI handles this automatically — a 401 on any non-auth endpoint triggers a logout.
-
-### 409 on TUS PATCH
-
-The `Upload-Offset` header doesn't match the server's current offset. Query the offset with `HEAD /api/tus/{id}` and resume from the returned value.
-
-### 410 on setup
-
-The setup window has expired. Delete `rustyfile.db` from your data directory and restart to re-open it.
-
-### 429 on login
-
-Rate limit hit. Wait up to 15 minutes or try from a different IP. The rate limiter uses a leaky bucket algorithm — the window refills gradually, not all at once.
+Login has a separate rate limit from the [API rate limit](/guides/configuration/#limits).
+For a disconnected [TUS upload](/api/uploads/), issue `HEAD` before resending bytes.
+For a failed [archive transfer](/api/filesystem/#archives), discard an incomplete ZIP.

@@ -1,128 +1,81 @@
 ---
-title: FAQ
-description: Frequently asked questions about RustyFile.
+title: Frequently asked questions
+description: Troubleshoot setup, sign-in, storage, text search, transfers and playback.
 ---
 
-## General
+## Setup and sign-in
 
-### What is RustyFile?
+### Why did setup expire?
 
-A self-hosted, web-based file browser and manager built in Rust. It exposes a local filesystem through a password-protected web interface with file browsing, text editing, video streaming, and resumable uploads.
+The first administrator must be created within five minutes by default.
+If no account exists, restart RustyFile with the same data directory and follow [first run](/getting-started/first-run/).
 
-### Who is it for?
+### Why did setup appear again after an upgrade?
 
-Anyone who wants to browse and manage files on a remote server without SSH, SFTP, or a heavyweight NAS OS. Think: home server, VPS, media library, shared project files.
+Stop the service and check `data_dir` or the Docker `/config` volume.
+A new volume can point to an empty database.
+Restore the original mount before signing in.
 
-### Is it production-ready?
+### Why does sign-in return me to the login page?
 
-RustyFile is functional and secure for personal/small-team use. It has path traversal prevention, rate-limited auth, token blocklisting, blocked upload extensions, atomic writes, integration tests, and proper error handling. Multi-user management (creating additional users beyond the initial admin) is not yet available.
+Check that the public address uses HTTPS and the proxy preserves the Host header.
+The session cookie has `Secure` enabled by default.
+For plain HTTP on your own computer, follow the [loopback quick start](/getting-started/quick-start/).
 
----
+### Can I add another account or use SSO?
 
-## Setup
+The interface creates one administrator during setup.
+It has no account management or LDAP, OAuth or SSO configuration.
+Use [share links](/guides/file-browsing/#share-files) to give a recipient access to a particular path.
 
-### I missed the setup window. How do I create an admin?
+## Files and search
 
-Delete `rustyfile.db` from your data directory and restart. The 5-minute setup window will reopen.
+### Why does a folder show only 100 items?
 
-### Can I create multiple users?
+The browser requests one directory page at a time.
+Use **Next** to see more entries.
+[API clients](/api/filesystem/#list-a-directory) should follow `truncated` and advance `offset`.
 
-The database schema supports multiple users with roles (`admin`, `user`), but there is currently no API endpoint to create additional users. Only the initial admin can be created.
+### Why does a filename match but its contents do not?
 
-### Does RustyFile support LDAP / OAuth / SSO?
+Choose **Contents** or **Both** and check the folder scope.
+The content index covers supported text files up to 1 MiB.
+A newly added file can appear in the listing before indexing finishes.
 
-Not currently. Authentication is username/password with JWT tokens. External auth providers would need to be added.
+### Why can I find a file but not edit it?
 
----
+The editor needs UTF-8 text up to 5 MiB without NUL bytes.
+Check file permissions and [blocked extensions](/guides/configuration/#limits) if reading works but saving fails.
+If another writer changed the revision, copy your draft before reloading.
 
-## Files & Storage
+### Can I use a network mount?
 
-### Is there a file size limit?
+Check whether the mount supports the file operations and change notifications your workflow needs.
+Test edits, rename, uploads and changes made from another machine.
+Keep SQLite state on local storage.
 
-- **TUS uploads:** No hard limit. Files are uploaded in 5 MB chunks and reassembled.
-- **Direct PUT uploads:** Limited by `max_upload_bytes` (default 50 MB).
-- **Text editor:** Files up to 5 MB can be viewed and edited in-browser.
+## Transfers and playback
 
-### What happens if an upload is interrupted?
+### Can I upload more than 50 MiB?
 
-TUS uploads resume from the last byte received. The client queries the server for the current offset and continues from there. Incomplete uploads expire after 24 hours.
+Increase `max_upload_bytes` and check the request limit on the proxy.
+TUS checks the declared total even when the browser sends smaller chunks.
+See [upload settings](/guides/uploading/).
 
-### Are file writes safe during crashes?
+### Can I resume after a browser reload?
 
-Yes. File saves use atomic writes (write to temp file, fsync, rename). A crash mid-write won't corrupt the target file — at worst, the temp file is orphaned and cleaned up on next startup.
+The browser queue is in memory.
+Pause and resume work while the page remains open.
+An API client that retained the upload location can [check the accepted offset](/api/uploads/#resume).
 
-### Can I use RustyFile with network-mounted filesystems (NFS, SMB)?
+### Do I need FFmpeg to play a video?
 
-It will work, but the filesystem watcher (`notify`) may not receive events over network mounts. Directory listing cache may serve stale data until TTL expires (30 seconds).
+The browser plays compatible files directly.
+FFmpeg and ffprobe are needed for the separate [HLS API](/api/media/#hls-streaming).
+The web player does not switch automatically to HLS.
 
----
+### Where are media caches?
 
-## Video & Media
-
-### What video formats can I play?
-
-Any format your browser supports natively (typically MP4/H.264, WebM/VP8/VP9). For other formats, use HLS transcoding (requires FFmpeg).
-
-### Do I need FFmpeg?
-
-Only if you want HLS transcoding. Direct file playback via range requests works without it. Image thumbnails also work without FFmpeg.
-
-### Where are thumbnails stored?
-
-At `{data_dir}/cache/thumbs/`. They're JPEG files keyed by blake3 hash. You can safely delete this directory to reclaim space — thumbnails will be regenerated on demand.
-
-### Can I delete the HLS cache?
-
-Yes. The HLS segment cache at `{data_dir}/cache/hls/` can be deleted safely. Segments are regenerated on demand. Note that in-progress playback may be interrupted.
-
----
-
-## Security
-
-### Does RustyFile support HTTPS?
-
-Not directly. Run it behind a reverse proxy (nginx, Caddy, Traefik) for TLS termination. See [Reverse Proxy](/deployment/reverse-proxy/).
-
-### How are passwords stored?
-
-Argon2id with random salt. The hash is stored in PHC format in SQLite. Argon2id is resistant to GPU and ASIC attacks.
-
-### What prevents path traversal attacks?
-
-The `safe_resolve` function strips all non-normal path components (`..`, `.`), canonicalizes the path, and verifies the result is still under the configured root directory. Violation returns 403 Forbidden.
-
-### Is the JWT secret secure?
-
-It's generated randomly (128-bit) at first run and stored in the SQLite database. Each installation has a unique secret. If the database is deleted, a new secret is generated.
-
----
-
-## Search
-
-### How does search work?
-
-RustyFile uses SQLite FTS5 for full-text filename search. The search index is built in the background on startup and kept in sync via filesystem watcher events (500ms debounce).
-
-### Can I search by file content?
-
-No. Search is name-based only — it matches filenames, not file contents.
-
-### Can I filter search results?
-
-Yes. You can filter by type (`file`, `dir`, `image`, `video`, `audio`, `document`), size range (`min_size`, `max_size`), date range (`after`, `before`), and scope to a subdirectory (`path`).
-
----
-
-## Performance
-
-### How much memory does it use?
-
-~15 MB at idle. Memory grows with cached directory listings (up to 1000 entries in the moka cache) and concurrent operations.
-
-### How fast is startup?
-
-Sub-50ms. The binary is self-contained — no framework initialization, no dependency injection, no JVM startup.
-
-### Can it handle large directories?
-
-Directory listings are capped at `max_listing_items` (default 10,000). The `truncated` field in the response indicates if more items exist. There is no server-side pagination for loading beyond this limit.
+Look under `data_dir/cache/thumbs` for thumbnails and `data_dir/cache/hls` for HLS segments.
+The server removes stale media files periodically.
+The separate `cache_dir/uploads` folder can contain active uploads.

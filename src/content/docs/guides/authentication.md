@@ -1,84 +1,52 @@
 ---
 title: Authentication
-description: How RustyFile handles authentication — JWT tokens, cookies, and security measures.
+description: Sign in, renew a session and use a private curl cookie jar.
 ---
-
-![RustyFile login screen](../../../assets/screenshots/login.png)
-
-## Overview
-
-RustyFile uses **JWT (HS256)** tokens with **Argon2id** password hashing. Tokens are delivered both as a JSON response body and as an `HttpOnly` cookie named `rustyfile_token`.
-
-## Auth flow
-
-```
-POST /api/setup/admin     →  Create admin (first run only)
-POST /api/auth/login      →  Get JWT token
-GET  /api/fs/...          →  Use token (Bearer header or cookie)
-POST /api/auth/refresh    →  Renew token before expiry
-POST /api/auth/logout     →  Clear cookie
-```
 
 ## Login
 
-```bash
-curl -X POST http://localhost:8080/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "your-password"}'
-```
+Create the [first administrator](/getting-started/first-run/) before signing in.
+The browser receives an HttpOnly cookie named `rustyfile_token`.
+The cookie uses `SameSite=Strict`, covers `/` and requires HTTPS by default.
 
-The JWT token is set as an `HttpOnly` cookie (`rustyfile_token`) via the `Set-Cookie` header.
+The default session lifetime is two hours.
+A successful refresh rotates the cookie.
+After expiry, sign in again.
 
-Response:
-```json
-{
-  "user": { "id": 1, "username": "admin", "role": "admin" }
-}
-```
+## Use curl
 
-## Using the token
-
-Two methods, both accepted on all protected endpoints:
+This Bash example needs Python 3 and an existing administrator account.
+It prompts for the password without placing it in the command line.
+Replace the base URL with your server address.
 
 ```bash
-# Bearer header
-curl -H "Authorization: Bearer eyJhbGci..." http://localhost:8080/api/fs/
-
-# Cookie (set automatically by login)
-curl -b "rustyfile_token=eyJhbGci..." http://localhost:8080/api/fs/
+base=https://files.example.com
+jar=$(mktemp)
+trap 'rm -f "$jar"' EXIT
+python3 -c 'import getpass,json; print(json.dumps(dict(username="admin",password=getpass.getpass())))' |
+  curl -fsS -c "$jar" -H 'Content-Type: application/json' \
+    --data-binary @- "$base/api/auth/login"
+curl -fsS -b "$jar" "$base/api/entries?limit=10"
 ```
 
-The web UI uses the cookie automatically. The Bearer header is useful for API integrations.
+Keep the terminal open to reuse `base` and `jar` in the API examples.
+Treat the cookie jar as a credential.
 
 ## Token refresh
 
-Tokens expire after 2 hours by default (configurable via `jwt_expiry_hours`). Refresh before expiry:
-
 ```bash
-curl -X POST http://localhost:8080/api/auth/refresh \
-  -H "Authorization: Bearer eyJhbGci..."
+curl -fsS -X POST -b "$jar" -c "$jar" "$base/api/auth/refresh"
 ```
 
-The refresh endpoint re-validates the user exists in the database before issuing a new token.
-
-## Security measures
-
-| Measure | Description |
-|---------|-------------|
-| **Argon2id hashing** | Industry-standard password hashing, resistant to GPU/ASIC attacks |
-| **Max password length** | Capped at 128 characters (configurable) to prevent Argon2 DoS attacks |
-| **Rate limiting** | 10 login attempts per 15 minutes per IP (leaky bucket via `governor`) |
-| **API rate limiting** | Expensive endpoints (search, thumbnails, HLS) are rate-limited per IP (default 60/min) |
-| **Constant-time failure** | Failed logins verify against a dummy hash to prevent username enumeration via timing |
-| **HttpOnly cookies** | Tokens are not accessible to JavaScript, preventing XSS token theft |
-| **Token blocklist** | Logged-out and refreshed tokens are added to an in-memory blocklist, preventing reuse |
-| **JWT secret** | Generated randomly at first run, stored in SQLite — unique per installation |
+Use both `-b` and `-c` so curl sends the current cookie and saves the replacement.
+The response body contains the user.
+Read the [authentication API](/api/auth/) for bearer credentials and error responses.
 
 ## Logout
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/logout \
-  -H "Authorization: Bearer eyJhbGci..."
+curl -fsS -X POST -b "$jar" -c "$jar" "$base/api/auth/logout"
 ```
 
-Clears the `rustyfile_token` cookie. If a token is provided, it is added to the in-memory blocklist to prevent reuse.
+Logout clears the session cookie and records the revoked token in the running process.
+The revocation cache is in memory.
