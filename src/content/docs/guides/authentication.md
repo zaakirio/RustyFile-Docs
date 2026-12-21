@@ -17,7 +17,7 @@ After expiry, sign in again.
 
 This Bash example needs Python 3 and an existing administrator account.
 It prompts for the password without placing it in the command line.
-Replace the base URL with your server address.
+Replace the base URL with your server address and `admin` with your username.
 
 ```bash
 base=https://files.example.com
