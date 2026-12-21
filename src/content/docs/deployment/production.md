@@ -40,14 +40,14 @@ sudo systemctl enable --now rustyfile
 sudo journalctl -u rustyfile -n 50
 ```
 
-## Upgrade to 0.2.0
+## Upgrade to 0.2.1
 
 1. Record your current version, settings, paths and volume names.
    Complete active uploads and stop the service before copying its state.
 2. Back up the served files, configuration, state directory and any separate upload cache.
    Include the SQLite database and any adjacent journal files.
    Test that you can restore the copy.
-3. Install the [0.2.0 binary](/getting-started/installation/) or switch to [the pinned container image](/deployment/docker/).
+3. Install the [0.2.1 binary](/getting-started/installation/) or switch to [the pinned container image](/deployment/docker/).
    Restart with the same data volume and served root.
 4. Check the startup logs.
    The application migrates the database automatically.

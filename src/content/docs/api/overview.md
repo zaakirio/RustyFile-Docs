@@ -1,6 +1,6 @@
 ---
 title: API overview
-description: Connect to RustyFile 0.2.0, check health and watch for directory changes.
+description: Connect to RustyFile 0.2.1, check health and watch for directory changes.
 ---
 
 ## Requests

@@ -1,19 +1,19 @@
 ---
 title: Installation
-description: Install RustyFile 0.2.0 on Linux, run the container or build from source.
+description: Install RustyFile 0.2.1 on Linux, run the container or build from source.
 ---
 
 ## Linux binary
 
-The [v0.2.0 release](https://github.com/zaakirio/RustyFile/releases/tag/v0.2.0) provides AMD64 and ARM64 archives.
+The [v0.2.1 release](https://github.com/zaakirio/RustyFile/releases/tag/v0.2.1) provides AMD64 and ARM64 archives.
 Choose `amd64` for x86-64 or `arm64` for AArch64.
 Run these commands in a new directory on Linux.
 
 ```bash
 set -e
 arch=amd64
-name="rustyfile-0.2.0-linux-$arch"
-url="https://github.com/zaakirio/RustyFile/releases/download/v0.2.0"
+name="rustyfile-0.2.1-linux-$arch"
+url="https://github.com/zaakirio/RustyFile/releases/download/v0.2.1"
 curl -fLO "$url/$name.tar.gz"
 curl -fLO "$url/$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"
@@ -30,7 +30,7 @@ Continue with the [local quick start](/getting-started/quick-start/).
 ## Docker
 
 ```bash
-docker pull ghcr.io/zaakirio/rustyfile:0.2.0
+docker pull ghcr.io/zaakirio/rustyfile:0.2.1
 ```
 
 See [Docker deployment](/deployment/docker/) for loopback ports, persistent storage, file ownership and Compose.
@@ -41,7 +41,7 @@ Install the Rust 1.91.0 toolchain, Node.js 24 and pnpm 12.21.0.
 Build the interface first so the release binary contains the web app.
 
 ```bash
-git clone --branch v0.2.0 --depth 1 https://github.com/zaakirio/RustyFile.git
+git clone --branch v0.2.1 --depth 1 https://github.com/zaakirio/RustyFile.git
 cd RustyFile
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend run build

@@ -17,7 +17,7 @@ docker run -d --name rustyfile \
   -v "$PWD/files:/data" \
   -v rustyfile-config:/config \
   -e RUSTYFILE_SECURE_COOKIE=false \
-  ghcr.io/zaakirio/rustyfile:0.2.0
+  ghcr.io/zaakirio/rustyfile:0.2.1
 docker logs rustyfile
 ```
 
@@ -44,7 +44,7 @@ Use this alternative for a local HTTP instance with an existing writable `./file
 ```yaml title="compose.yaml"
 services:
   rustyfile:
-    image: ghcr.io/zaakirio/rustyfile:0.2.0
+    image: ghcr.io/zaakirio/rustyfile:0.2.1
     ports:
       - "127.0.0.1:8080:80"
     environment:
