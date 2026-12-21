@@ -58,6 +58,9 @@ The [filesystem API](/api/filesystem/) also supports rename and move.
 Open a supported UTF-8 file up to 5 MiB and edit its contents.
 Use **Save**, Ctrl+S or Cmd+S after loading completes.
 A text file can be empty, but a failed read is an error.
+If your session expires, sign in with the same account in the same tab to recover your draft.
+The draft stays in memory only.
+Reloading or closing the tab clears it.
 If another edit changed the revision, copy your draft somewhere safe, reload the latest version and merge your changes.
 
 ## Share files
